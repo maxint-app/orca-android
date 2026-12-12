@@ -19,6 +19,39 @@ data class OrcaConfiguration(
 
 )
 
+/** How a Play billing flow ended. */
+enum class PurchaseEventType {
+    /** Google Play charged the user and Orca's server recorded the purchase. */
+    SUCCESS,
+
+    /** The user closed the billing flow without buying. */
+    CANCELED,
+
+    /** Google Play charged the user, but Orca's server could not record the purchase. */
+    FAILED,
+
+    /** The billing flow failed in Google Play (network, billing unavailable, ...). */
+    ERROR,
+}
+
+/**
+ * The outcome of a billing flow started with [Orca.purchase].
+ *
+ * @property productIds the Play product ids of the purchase (empty for [PurchaseEventType.CANCELED]
+ *   and [PurchaseEventType.ERROR]).
+ * @property message Play's debug message or the server error, when there is one.
+ */
+data class PurchaseEvent(
+    val type: PurchaseEventType,
+    val productIds: List<String> = emptyList(),
+    val message: String? = null,
+)
+
+/** Receives [PurchaseEvent]s; set it with [Orca.setPurchaseListener]. May be called on any thread. */
+fun interface PurchaseListener {
+    fun onPurchaseEvent(event: PurchaseEvent)
+}
+
 sealed interface StoreProduct {
     val id: String
     val name: String

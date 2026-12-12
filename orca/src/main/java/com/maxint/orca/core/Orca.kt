@@ -27,6 +27,7 @@ import com.maxint.orca.generated.models.TenantActiveEntitlementsInputBody
 import com.maxint.orca.generated.models.TenantEntitlement
 import com.maxint.orca.generated.models.TenantIdentifyUserInputBody
 import com.maxint.orca.generated.models.TenantSyncPlayStorePastPurchasesInputBody
+import com.maxint.orca.generated.models.TenantSyncPlayStorePastPurchasesResponseBody
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -64,12 +65,44 @@ object Orca {
         }
     }
 
+    @Volatile
+    private var purchaseListener: PurchaseListener? = null
+
     private val purchasesUpdatedListener =
         PurchasesUpdatedListener { billingResult, purchases ->
-            if (billingResult.responseCode == BillingClient.BillingResponseCode.OK && purchases != null) {
-                handlePurchaseUpdates(purchases)
+            when (billingResult.responseCode) {
+                BillingClient.BillingResponseCode.OK ->
+                    if (purchases != null) handlePurchaseUpdates(purchases)
+
+                BillingClient.BillingResponseCode.USER_CANCELED ->
+                    emitPurchaseEvent(
+                        PurchaseEvent(PurchaseEventType.CANCELED, message = billingResult.debugMessage)
+                    )
+
+                else -> emitPurchaseEvent(
+                    PurchaseEvent(
+                        PurchaseEventType.ERROR,
+                        message = "Play Billing response ${billingResult.responseCode}: ${billingResult.debugMessage}",
+                    )
+                )
             }
         }
+
+    /**
+     * Sets the listener that receives the outcome of every billing flow [purchase] starts
+     * (null removes it). Replaces the previous listener.
+     */
+    fun setPurchaseListener(listener: PurchaseListener?) {
+        purchaseListener = listener
+    }
+
+    private fun emitPurchaseEvent(event: PurchaseEvent) {
+        try {
+            purchaseListener?.onPurchaseEvent(event)
+        } catch (e: RuntimeException) {
+            // A failing listener must not break billing.
+        }
+    }
     private lateinit var billingClient: BillingClient
     private lateinit var api: ApiClient
     private lateinit var tenantApi: TenantApi
@@ -85,6 +118,11 @@ object Orca {
         val app = context.applicationContext as Application
         applicationRef = WeakReference(app)
         app.registerActivityLifecycleCallbacks(activityLifecycleCallbacks)
+        // The callbacks only see activities that start after this point; an Activity passed
+        // here is usually already resumed.
+        if (context is Activity) {
+            currentActivityRef = WeakReference(context)
+        }
 
         billingClient = BillingClient.newBuilder(context)
             .setListener(purchasesUpdatedListener)
@@ -382,14 +420,41 @@ object Orca {
     }
 
     private fun handlePurchaseUpdates(purchases: List<Purchase>) {
-        val email = configuration.customerEmail ?: return
         val successfulPurchases = purchases.filter {
             it.purchaseState == Purchase.PurchaseState.PURCHASED
         }
+        // Pending purchases (slow payment methods) report again once they complete.
         if (successfulPurchases.isEmpty()) return
+        val productIds = successfulPurchases.flatMap { it.products }
+        val email = configuration.customerEmail
+        if (email == null) {
+            emitPurchaseEvent(
+                PurchaseEvent(
+                    PurchaseEventType.FAILED,
+                    productIds,
+                    "Customer not identified. Call Orca.identify(customerEmail) first.",
+                )
+            )
+            return
+        }
 
         CoroutineScope(Dispatchers.IO).launch {
-            syncPurchasesWithServer(email, successfulPurchases)
+            val event = try {
+                val res = syncPurchasesWithServer(email, successfulPurchases)
+                if (res.isSuccessful) {
+                    PurchaseEvent(PurchaseEventType.SUCCESS, productIds)
+                } else {
+                    PurchaseEvent(
+                        PurchaseEventType.FAILED,
+                        productIds,
+                        "Orca could not record the purchase (HTTP ${res.code()})",
+                    )
+                }
+            } catch (e: Exception) {
+                PurchaseEvent(PurchaseEventType.FAILED, productIds, e.message ?: e.toString())
+            }
+            cachedEntitlements = null
+            emitPurchaseEvent(event)
         }
 
         for (purchase in successfulPurchases) {
@@ -406,7 +471,10 @@ object Orca {
         cachedEntitlements = null
     }
 
-    private suspend fun syncPurchasesWithServer(email: String, purchases: List<Purchase>) {
+    private suspend fun syncPurchasesWithServer(
+        email: String,
+        purchases: List<Purchase>,
+    ): retrofit2.Response<TenantSyncPlayStorePastPurchasesResponseBody> {
         val pastPurchases = purchases.map { purchase ->
             PlayStorePastPurchase(
                 productId = purchase.products.firstOrNull() ?: "",
@@ -415,7 +483,7 @@ object Orca {
                 transactionDate = purchase.purchaseTime.toString(),
             )
         }
-        tenantApi.postTenantPlaystoreSyncPurchases(
+        return tenantApi.postTenantPlaystoreSyncPurchases(
             TenantSyncPlayStorePastPurchasesInputBody(
                 customerEmail = email,
                 pastPurchases = pastPurchases,
@@ -424,10 +492,14 @@ object Orca {
     }
 
     private fun isConsumablePurchase(purchase: Purchase): Boolean {
-        val entitlementId = purchase.products.firstOrNull() ?: return false
+        // Purchase.products holds Play product ids; Orca keeps them in
+        // products.playstore.productId (subscriptions as "<productId>:<basePlanId>").
+        // products.playstore.id is Orca's own id and never matches.
+        val playProductIds = purchase.products.toSet()
+        if (playProductIds.isEmpty()) return false
         return cachedTenantEntitlements?.any {
-            it.products.playstore.id == entitlementId
-                    && it.entitlementType == TenantEntitlement.EntitlementType.consumable
+            it.entitlementType == TenantEntitlement.EntitlementType.consumable &&
+                it.products.playstore.productId.substringBefore(":") in playProductIds
         } ?: false
     }
 
