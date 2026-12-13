@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.android.library)
+    `maven-publish`
 }
 
 android {
@@ -18,6 +19,23 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
 
+    // JitPack and other Maven consumers get the release AAR with sources.
+    publishing {
+        singleVariant("release") {
+            withSourcesJar()
+        }
+    }
+}
+
+publishing {
+    publications {
+        register<MavenPublication>("release") {
+            groupId = "com.github.maxint-app"
+            artifactId = "orca-android"
+            version = providers.gradleProperty("orcaVersion").getOrElse("main-SNAPSHOT")
+            afterEvaluate { from(components["release"]) }
+        }
+    }
 }
 
 dependencies {

@@ -1,0 +1,6 @@
+# JitPack (https://jitpack.io/#maxint-app/orca-android): AGP 9 needs JDK 17+,
+# and only the library is published (not the sample app).
+jdk:
+  - openjdk21
+install:
+  - ./gradlew :orca:publishToMavenLocal -PorcaVersion=$VERSION
