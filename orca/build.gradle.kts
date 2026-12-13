@@ -13,6 +13,12 @@ android {
         minSdk = 24
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // AGP records the library's compileSdk as the minimum for apps that
+        // use it; orca only calls Play Billing, so apps on older SDKs work.
+        aarMetadata {
+            minCompileSdk = 34
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
