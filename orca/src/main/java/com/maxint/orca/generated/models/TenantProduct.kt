@@ -52,7 +52,7 @@ data class TenantProduct (
     val id: kotlin.String,
 
     @Json(name = "metadata")
-    val metadata: kotlin.String,
+    val metadata: kotlin.String? = null,
 
     @Json(name = "name")
     val name: kotlin.String,
