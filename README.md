@@ -60,6 +60,10 @@ val activeEntitlements = Orca.activeEntitlements()
 
 // purchase (launches Play billing flow)
 Orca.purchase(entitlement)
+
+// change a subscription: name the Play product the customer has now, so Play
+// ends it. Otherwise two Play products stay active and both renew.
+Orca.purchase(newEntitlement, replacing = currentEntitlement.products.playstore.productId)
 ```
 
 ## StoreProduct
@@ -70,7 +74,7 @@ Orca.purchase(entitlement)
 - `StoreProduct.Consumable`
 - `StoreProduct.NonConsumable`
 
-Each variant carries `id`, `name`, `currencyCode`, `description`, `formattedPrice`, `price`, and its backing `TenantEntitlement`.
+Each variant carries `id`, `name`, `currencyCode`, `description`, `formattedPrice`, `price`, and its backing `TenantEntitlement`. A subscription's `trialDays` is how long a first purchase is free when Play offers this customer a trial, and null otherwise: promise a trial only when it is set.
 
 ## Structure
 

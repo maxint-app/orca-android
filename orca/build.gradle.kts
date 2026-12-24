@@ -25,6 +25,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     // JitPack and other Maven consumers get the release AAR with sources.
     publishing {
         singleVariant("release") {
@@ -56,5 +60,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
 
     testImplementation(libs.junit)
+    // Play Billing's Purchase and BillingFlowParams run on real Android classes.
+    testImplementation(libs.robolectric)
     androidTestImplementation(libs.androidx.junit)
 }

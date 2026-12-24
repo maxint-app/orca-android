@@ -69,7 +69,9 @@ sealed interface StoreProduct {
         override val entitlement: TenantEntitlement,
         override val price: Float,
         override val formattedPrice: String,
-        val subscriptionPeriodDays: Int?
+        val subscriptionPeriodDays: Int?,
+        /** How long a first purchase is free, when Play offers this customer a trial; else null. */
+        val trialDays: Int? = null,
     ) : StoreProduct
 
     data class Consumable(

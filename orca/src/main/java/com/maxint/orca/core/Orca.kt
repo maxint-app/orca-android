@@ -236,8 +236,22 @@ object Orca {
         return storeProducts
     }
 
-    suspend fun purchase(entitlement: TenantEntitlement) {
+    /**
+     * Starts Play's billing flow for [entitlement]; its outcome reaches the [PurchaseListener].
+     *
+     * To change a subscription, pass the Play product id of the one the customer has now as
+     * [replacing] ("<productId>:<basePlanId>", as in `products.playstore.productId`). Play then
+     * ends it and credits the time left on it. Without [replacing], subscriptions to different
+     * Play products are all kept and all renew. When the customer has no such purchase in this
+     * device's Google account, this is an ordinary purchase.
+     *
+     * Throws when no customer is identified: call [identify] first.
+     */
+    suspend fun purchase(entitlement: TenantEntitlement, replacing: String? = null) {
         ensureConfigured()
+        // Play reports a purchase to Orca with this id. Without it, someone pays and no customer gets the plan.
+        val customer = customerId?.takeIf { it.isNotEmpty() }
+            ?: throw IllegalStateException("Customer not identified. Call identify() before purchase().")
         ensureBillingConnected()
 
         val playProductId = entitlement.products.playstore.productId
@@ -263,15 +277,11 @@ object Orca {
             .setProductDetails(platformProduct)
 
         if (platformProduct.productType == BillingClient.ProductType.SUBS) {
-            val offerDetails = if (basePlanId.isNotEmpty()) {
-                val offersForBasePlan = platformProduct.subscriptionOfferDetails
-                    ?.filter { it.basePlanId == basePlanId }
-                    .orEmpty()
-                offersForBasePlan.firstOrNull { it.offerId == null } ?: offersForBasePlan.firstOrNull()
-            } else {
-                val allOffers = platformProduct.subscriptionOfferDetails.orEmpty()
-                allOffers.firstOrNull { it.offerId == null } ?: allOffers.firstOrNull()
-            }
+            val offerDetails = chooseOffer(
+                platformProduct.subscriptionOfferDetails.orEmpty(),
+                basePlanId,
+                withTrial = replacing == null,
+            )
             if (basePlanId.isNotEmpty() && offerDetails == null) {
                 throw IllegalStateException(
                     "Subscription base plan '$basePlanId' not found for product '$baseProductId'."
@@ -285,7 +295,13 @@ object Orca {
 
         val billingFlowParams = BillingFlowParams.newBuilder()
             .setProductDetailsParamsList(listOf(productDetailsParams.build()))
-            .setObfuscatedAccountId(customerId ?: "")
+            .setObfuscatedAccountId(customer)
+            .apply {
+                if (replacing != null && platformProduct.productType == BillingClient.ProductType.SUBS) {
+                    findReplacedPurchase(queryCurrentPurchases(), replacing, customer)
+                        ?.let { setSubscriptionUpdateParams(replaceParams(it)) }
+                }
+            }
             .build()
 
         val activity = currentActivityRef?.get()
@@ -412,11 +428,11 @@ object Orca {
                 }
             }
         }
-        return if (result.first.responseCode == BillingClient.BillingResponseCode.OK) {
-            result.second
-        } else {
-            emptyList()
+        // Not an empty list: a plan change would then buy a second subscription.
+        check(result.first.responseCode == BillingClient.BillingResponseCode.OK) {
+            "Failed to query purchases: ${result.first.debugMessage}"
         }
+        return result.second
     }
 
     private fun handlePurchaseUpdates(purchases: List<Purchase>) {
@@ -562,6 +578,7 @@ object Orca {
                             price = pricingPhase?.priceAmountMicros?.div(1_000_000f) ?: 0f,
                             formattedPrice = pricingPhase?.formattedPrice ?: "",
                             subscriptionPeriodDays = entitlement.periodMs?.let { msToDays(it) },
+                            trialDays = trialDays(offers, basePlanId),
                         )
                     }
                 }
