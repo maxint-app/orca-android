@@ -272,15 +272,11 @@ object Orca {
             .setProductDetails(platformProduct)
 
         if (platformProduct.productType == BillingClient.ProductType.SUBS) {
-            val offerDetails = if (basePlanId.isNotEmpty()) {
-                val offersForBasePlan = platformProduct.subscriptionOfferDetails
-                    ?.filter { it.basePlanId == basePlanId }
-                    .orEmpty()
-                offersForBasePlan.firstOrNull { it.offerId == null } ?: offersForBasePlan.firstOrNull()
-            } else {
-                val allOffers = platformProduct.subscriptionOfferDetails.orEmpty()
-                allOffers.firstOrNull { it.offerId == null } ?: allOffers.firstOrNull()
-            }
+            val offerDetails = chooseOffer(
+                platformProduct.subscriptionOfferDetails.orEmpty(),
+                basePlanId,
+                withTrial = replacing == null,
+            )
             if (basePlanId.isNotEmpty() && offerDetails == null) {
                 throw IllegalStateException(
                     "Subscription base plan '$basePlanId' not found for product '$baseProductId'."
