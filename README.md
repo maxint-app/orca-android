@@ -60,6 +60,10 @@ val activeEntitlements = Orca.activeEntitlements()
 
 // purchase (launches Play billing flow)
 Orca.purchase(entitlement)
+
+// change a subscription: name the Play product the customer has now, so Play
+// ends it. Otherwise two Play products stay active and both renew.
+Orca.purchase(newEntitlement, replacing = currentEntitlement.products.playstore.productId)
 ```
 
 ## StoreProduct

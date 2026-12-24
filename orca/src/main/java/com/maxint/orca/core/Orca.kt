@@ -236,7 +236,16 @@ object Orca {
         return storeProducts
     }
 
-    suspend fun purchase(entitlement: TenantEntitlement) {
+    /**
+     * Starts Play's billing flow for [entitlement]; its outcome reaches the [PurchaseListener].
+     *
+     * To change a subscription, pass the Play product id of the one the customer has now as
+     * [replacing] ("<productId>:<basePlanId>", as in `products.playstore.productId`). Play then
+     * ends it and credits the time left on it. Without [replacing], subscriptions to different
+     * Play products are all kept and all renew. When the customer has no such purchase in this
+     * device's Google account, this is an ordinary purchase.
+     */
+    suspend fun purchase(entitlement: TenantEntitlement, replacing: String? = null) {
         ensureConfigured()
         ensureBillingConnected()
 
@@ -286,6 +295,12 @@ object Orca {
         val billingFlowParams = BillingFlowParams.newBuilder()
             .setProductDetailsParamsList(listOf(productDetailsParams.build()))
             .setObfuscatedAccountId(customerId ?: "")
+            .apply {
+                if (replacing != null && platformProduct.productType == BillingClient.ProductType.SUBS) {
+                    findReplacedPurchase(queryCurrentPurchases(), replacing, customerId)
+                        ?.let { setSubscriptionUpdateParams(replaceParams(it)) }
+                }
+            }
             .build()
 
         val activity = currentActivityRef?.get()
@@ -412,11 +427,11 @@ object Orca {
                 }
             }
         }
-        return if (result.first.responseCode == BillingClient.BillingResponseCode.OK) {
-            result.second
-        } else {
-            emptyList()
+        // Not an empty list: a plan change would then buy a second subscription.
+        check(result.first.responseCode == BillingClient.BillingResponseCode.OK) {
+            "Failed to query purchases: ${result.first.debugMessage}"
         }
+        return result.second
     }
 
     private fun handlePurchaseUpdates(purchases: List<Purchase>) {
