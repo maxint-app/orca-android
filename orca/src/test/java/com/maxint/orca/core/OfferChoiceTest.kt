@@ -61,4 +61,20 @@ class OfferChoiceTest {
         assertEquals("t_plain", chosen("", true, yearlyTrial, plain))
         assertNull(chosen("weekly", true, yearlyTrial, plain))
     }
+
+    @Test
+    fun `reports how long the trial is, only when Play offers one`() {
+        assertEquals(7, trialDays(offers(plain, trial), "monthly"))
+        assertEquals(3, trialDays(offers(offer("weekly", "t", "free", phase(0, "P3D", 3)), offer("weekly", "p")), "weekly"))
+        assertNull(trialDays(offers(plain), "monthly"))
+        assertNull(trialDays(offers(plain, discount), "monthly"))
+        assertNull(trialDays(offers(plain, yearlyTrial), "monthly"))
+    }
+
+    @Test
+    fun `reads Play's billing periods`() {
+        assertEquals(listOf(3, 7, 14, 30, 365), listOf("P3D", "P1W", "P2W", "P1M", "P1Y").map { periodDays(it) })
+        assertNull(periodDays(""))
+        assertNull(periodDays("P"))
+    }
 }

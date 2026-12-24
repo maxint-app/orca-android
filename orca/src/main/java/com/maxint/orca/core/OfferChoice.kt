@@ -25,3 +25,18 @@ internal fun chooseOffer(
     }
     return trial ?: plain ?: candidates.firstOrNull()
 }
+
+/** The days a first purchase of [basePlanId] is free with the offer [chooseOffer] takes, or null. */
+internal fun trialDays(offers: List<ProductDetails.SubscriptionOfferDetails>, basePlanId: String): Int? {
+    val first = chooseOffer(offers, basePlanId, withTrial = true)?.pricingPhases?.pricingPhaseList?.firstOrNull()
+    if (first == null || first.priceAmountMicros != 0L) return null
+    return periodDays(first.billingPeriod)?.let { it * first.billingCycleCount.coerceAtLeast(1) }
+}
+
+/** Play's ISO 8601 billing period (`P3D`, `P1W`, `P1M`) in days, a month being 30; null if unreadable. */
+internal fun periodDays(period: String): Int? {
+    val parts = Regex("""P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?""").matchEntire(period) ?: return null
+    val (years, months, weeks, days) = parts.destructured
+    fun n(text: String) = text.toIntOrNull() ?: 0
+    return (n(years) * 365 + n(months) * 30 + n(weeks) * 7 + n(days)).takeIf { it > 0 }
+}

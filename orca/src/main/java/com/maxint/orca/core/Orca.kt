@@ -244,9 +244,14 @@ object Orca {
      * ends it and credits the time left on it. Without [replacing], subscriptions to different
      * Play products are all kept and all renew. When the customer has no such purchase in this
      * device's Google account, this is an ordinary purchase.
+     *
+     * Throws when no customer is identified: call [identify] first.
      */
     suspend fun purchase(entitlement: TenantEntitlement, replacing: String? = null) {
         ensureConfigured()
+        // Play reports a purchase to Orca with this id. Without it, someone pays and no customer gets the plan.
+        val customer = customerId?.takeIf { it.isNotEmpty() }
+            ?: throw IllegalStateException("Customer not identified. Call identify() before purchase().")
         ensureBillingConnected()
 
         val playProductId = entitlement.products.playstore.productId
@@ -290,10 +295,10 @@ object Orca {
 
         val billingFlowParams = BillingFlowParams.newBuilder()
             .setProductDetailsParamsList(listOf(productDetailsParams.build()))
-            .setObfuscatedAccountId(customerId ?: "")
+            .setObfuscatedAccountId(customer)
             .apply {
                 if (replacing != null && platformProduct.productType == BillingClient.ProductType.SUBS) {
-                    findReplacedPurchase(queryCurrentPurchases(), replacing, customerId)
+                    findReplacedPurchase(queryCurrentPurchases(), replacing, customer)
                         ?.let { setSubscriptionUpdateParams(replaceParams(it)) }
                 }
             }
@@ -573,6 +578,7 @@ object Orca {
                             price = pricingPhase?.priceAmountMicros?.div(1_000_000f) ?: 0f,
                             formattedPrice = pricingPhase?.formattedPrice ?: "",
                             subscriptionPeriodDays = entitlement.periodMs?.let { msToDays(it) },
+                            trialDays = trialDays(offers, basePlanId),
                         )
                     }
                 }

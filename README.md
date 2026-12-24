@@ -74,7 +74,7 @@ Orca.purchase(newEntitlement, replacing = currentEntitlement.products.playstore.
 - `StoreProduct.Consumable`
 - `StoreProduct.NonConsumable`
 
-Each variant carries `id`, `name`, `currencyCode`, `description`, `formattedPrice`, `price`, and its backing `TenantEntitlement`.
+Each variant carries `id`, `name`, `currencyCode`, `description`, `formattedPrice`, `price`, and its backing `TenantEntitlement`. A subscription's `trialDays` is how long a first purchase is free when Play offers this customer a trial, and null otherwise: promise a trial only when it is set.
 
 ## Structure
 
